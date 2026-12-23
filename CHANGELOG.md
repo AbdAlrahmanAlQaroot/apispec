@@ -44,7 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lose its `bearerAuth` and appear in that report. A variable holding a copy of
   another (`mw := other`) or an element of a list (`for _, mw := range list`)
   is undecided as well, so a mapping that names only a
-  package no longer covers it; map the variable's name to settle it (#977).
+  package no longer covers it; map the variable's name to settle it. A variable
+  a range clause, type switch or select case declares ends with that statement,
+  so a route after it reads the outer variable again, and one inside a range
+  loop is reported as a variable that may guard (#977).
 - **Parentheses no longer hide a route.** `r.GET(("/a"), (h))`,
   `(g).GET(...)` and `register((e.Group("/v1")))` lost the route, its handler or
   its group prefix. An expression in parentheses is now read as the expression

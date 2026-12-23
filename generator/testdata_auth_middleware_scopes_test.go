@@ -47,10 +47,11 @@ func TestTestdata_AuthMiddlewareScopes(t *testing.T) {
 		{"/range-inner", "GET", false},
 		{"/literal", "GET", false},
 	})
-	// The two with a guard among their values are reported as auth; the copy and
-	// the parameter hold nothing readable, so they are listed quietly instead.
+	// The two with a guard among their values are reported as auth, and so is the
+	// range element, which a list of guards may hold; the copy and the parameter
+	// hold nothing readable, so they are listed quietly instead.
 	checkReported(t, "auth_middleware_scopes_gin", unresolved, map[string]string{
-		"/func-var": "mw", "/method-var": "mw",
+		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw",
 	})
 }
 
@@ -89,7 +90,7 @@ func TestTestdata_AuthMiddlewareScopesAlternativesOrder(t *testing.T) {
 	}
 	// Its two values agree, so it is not among those reported.
 	checkReported(t, "auth_middleware_scopes_gin", unresolved, map[string]string{
-		"/func-var": "mw", "/method-var": "mw",
+		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw",
 	})
 }
 

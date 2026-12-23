@@ -69,6 +69,10 @@ type MiddlewareAlternatives struct {
 	// ByName marks the ref of a variable a mapping settled by its own name:
 	// only mappings that name a function apply to it (see matchesRef).
 	ByName bool
+	// Ranged marks a variable that holds an element of a collection: what a
+	// range clause gave it is nobody's guess, and the collection may be a list
+	// of guards, so the variable is reported as one that might guard.
+	Ranged bool
 }
 
 // String renders a human-readable identity for logs / the UI diagnostics list.
@@ -234,6 +238,7 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 	// which a mapping naming only its package could then decide.
 	alts := &MiddlewareAlternatives{Undecided: !decided}
 	for _, w := range chosen {
+		alts.Ranged = alts.Ranged || w.Range
 		if ref, ok := middlewareWriteRef(w, arg); ok {
 			alts.Refs = append(alts.Refs, ref)
 		} else {
