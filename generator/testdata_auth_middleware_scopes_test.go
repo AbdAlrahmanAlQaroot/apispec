@@ -41,6 +41,11 @@ func TestTestdata_AuthMiddlewareScopes(t *testing.T) {
 		{"/copy", "GET", false},
 		{"/copy-after", "GET", false},
 		{"/same-alternatives", "GET", true},
+		{"/var-unset-shadow", "GET", true},
+		{"/method-var-unset-shadow", "GET", true},
+		{"/range-outer", "GET", true},
+		{"/range-inner", "GET", false},
+		{"/literal", "GET", false},
 	})
 	// The two with a guard among their values are reported as auth; the copy and
 	// the parameter hold nothing readable, so they are listed quietly instead.
@@ -61,7 +66,7 @@ func TestTestdata_AuthMiddlewareScopesPackageMapping(t *testing.T) {
 		}
 		cfg.SecurityMappings = append(cfg.SecurityMappings, m)
 		out, _, _ := generateReassignedRefs(t, "auth_middleware_scopes_gin", cfg)
-		for _, path := range []string{"/copy", "/param"} {
+		for _, path := range []string{"/copy", "/param", "/range-inner"} {
 			if op := opFor(out.Paths[path], "GET"); op == nil || op.Security != nil {
 				t.Errorf("public=%v GET %s: a package-only mapping decided an unreadable variable: %v", public, path, op.Security)
 			}
@@ -86,4 +91,18 @@ func TestTestdata_AuthMiddlewareScopesAlternativesOrder(t *testing.T) {
 	checkReported(t, "auth_middleware_scopes_gin", unresolved, map[string]string{
 		"/func-var": "mw", "/method-var": "mw",
 	})
+}
+
+// A func literal in a variable is a known value, written in this package, so a
+// mapping on the package applies to it as it did to the same literal passed
+// directly.
+func TestTestdata_AuthMiddlewareScopesLiteralKeepsPackageMapping(t *testing.T) {
+	cfg := spec.DefaultGinConfig()
+	cfg.SecurityMappings = append(cfg.SecurityMappings, spec.SecurityMapping{
+		PkgRegex: `^auth-middleware-scopes-gin$`, Schemes: []spec.SecurityRequirement{{"bearerAuth": {}}},
+	})
+	out, _, _ := generateReassignedRefs(t, "auth_middleware_scopes_gin", cfg)
+	if op := opFor(out.Paths["/literal"], "GET"); op == nil || !onlyBearer(op.Security) {
+		t.Errorf("GET /literal: want the package mapping's bearerAuth, got %v", op)
+	}
 }

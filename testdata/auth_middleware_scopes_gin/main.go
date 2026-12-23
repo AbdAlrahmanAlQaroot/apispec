@@ -99,6 +99,44 @@ func sameAlternatives(r *gin.Engine, on bool) {
 	r.GET("/same-alternatives", mw, health)
 }
 
+// `var mw T` in an inner block declares another variable: the write below it is
+// that one's, and the outer route keeps its guard.
+func varUnsetShadow(r *gin.Engine, on bool) {
+	mw := jwtAuth()
+	if on {
+		var mw gin.HandlerFunc
+		mw = rateLimit()
+		_ = mw
+	}
+	r.GET("/var-unset-shadow", mw, health)
+}
+
+func (s *server) methodVarUnsetShadow(r *gin.Engine, on bool) {
+	mw := jwtAuth()
+	if on {
+		var mw gin.HandlerFunc
+		mw = rateLimit()
+		_ = mw
+	}
+	r.GET("/method-var-unset-shadow", mw, health)
+}
+
+// A range variable that shadows the outer one holds an element: reading it is
+// no value, and the outer route keeps its guard.
+func rangeShadow(r *gin.Engine) {
+	mw := jwtAuth()
+	r.GET("/range-outer", mw, health)
+	for _, mw := range []gin.HandlerFunc{rateLimit()} {
+		r.GET("/range-inner", mw, health)
+	}
+}
+
+// A func literal in a variable is a known value, written in this package.
+func literal(r *gin.Engine) {
+	mw := func(c *gin.Context) { jwtFunc(c) }
+	r.GET("/literal", mw, health)
+}
+
 func main() {
 	r := gin.New()
 	(&server{}).method(r)
@@ -108,6 +146,10 @@ func main() {
 	copied(r)
 	param(r, rateLimit())
 	sameAlternatives(r, true)
+	(&server{}).methodVarUnsetShadow(r, true)
+	varUnsetShadow(r, true)
+	rangeShadow(r)
+	literal(r)
 	r.GET("/ref", jwtFunc, health)
 	_ = r.Run(":8080")
 }

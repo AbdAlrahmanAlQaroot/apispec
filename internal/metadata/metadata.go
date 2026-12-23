@@ -374,7 +374,6 @@ func GenerateMetadataWithLogger(pkgs map[string]map[string]*ast.File, fileToInfo
 
 				// Use funcMap to get callee function declaration
 				var assignmentsInFunc = make(map[string][]Assignment)
-				var varDecls map[string][]Assignment
 				seenLiterals := map[*ast.CompositeLit]bool{}
 				params := paramObjects(fn, info)
 				ifaceVars := interfaceVars(fn, info, fset)
@@ -384,15 +383,6 @@ func GenerateMetadataWithLogger(pkgs map[string]map[string]*ast.File, fileToInfo
 					switch expr := nd.(type) {
 					case *ast.DeclStmt:
 						for _, synth := range declAssigns(expr) {
-							written := processAssignment(synth, file, info, pkgName, fset, fileToInfo, funcMap, metadata)
-							markDeclWrites(synth, info, written, metadata)
-							for _, assign := range written {
-								if varDecls == nil {
-									varDecls = map[string][]Assignment{}
-								}
-								varName := metadata.StringPool.GetString(assign.VariableName)
-								varDecls[varName] = append(varDecls[varName], assign)
-							}
 							if !declaresInterfaceVar(synth, info) {
 								continue
 							}
@@ -402,7 +392,7 @@ func GenerateMetadataWithLogger(pkgs map[string]map[string]*ast.File, fileToInfo
 							if ifaceVars.Decls == nil {
 								ifaceVars.Decls = map[string][]Assignment{}
 							}
-							for _, assign := range written {
+							for _, assign := range processAssignment(synth, file, info, pkgName, fset, fileToInfo, funcMap, metadata) {
 								varName := metadata.StringPool.GetString(assign.VariableName)
 								ifaceVars.Decls[varName] = append(ifaceVars.Decls[varName], assign)
 							}
@@ -447,7 +437,6 @@ func GenerateMetadataWithLogger(pkgs map[string]map[string]*ast.File, fileToInfo
 				m.ShadowDecls = shadowDecls(fn, info, params, pkgName, fset, metadata)
 				m.SliceStores = sliceStores(fn, info, params, pkgName, fset, metadata)
 				m.LocalDecls = localDecls(fn, info)
-				m.VarDecls = varDecls
 				m.LiteralVars = literalVars(fn, info, params, pkgName, fset, metadata)
 				m.SignatureStr = metadata.StringPool.Get(CallArgToString(&m.Signature))
 				allTypeMethods[recvType] = append(allTypeMethods[recvType], m)

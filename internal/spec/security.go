@@ -194,8 +194,8 @@ func middlewareRefFromArg(arg *metadata.CallArgument) (MiddlewareRef, bool) {
 // A write or a read that cannot be placed leaves a lone write as the value, as
 // it was before the read point mattered, and several undecided.
 //
-// Returns ok=false when the arg is not an ident, has no recorded assignment, or
-// the variable has no recorded write at all. A write it cannot read (a copy of
+// Returns ok=false when the arg is not an ident or the variable has no recorded
+// write at all. A write it cannot read (a copy of
 // another variable) gives an undecided variable.
 func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallArgument, meta *metadata.Metadata, flow *blockIndex) (MiddlewareRef, bool) {
 	if edge == nil || arg == nil || arg.GetKind() != metadata.KindIdent {
@@ -210,6 +210,10 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 	at := callPoint(edge)
 	if at.pos.valid() {
 		writes = writesOfVariableAt(writes, at, flow, meta)
+		// `var mw T` gives no value: it only said whose the other writes are.
+		writes = slices.DeleteFunc(writes, func(w metadata.Assignment) bool {
+			return w.Decl && !w.Range && w.Value.GetKind() == ""
+		})
 		if len(writes) == 0 {
 			return MiddlewareRef{}, false
 		}
@@ -315,6 +319,16 @@ func middlewareWriteRef(assign *metadata.Assignment, arg *metadata.CallArgument)
 	// Otherwise try to read the identity off the RHS expression (selector/call).
 	// A plain function (`mw = plain`) is a value too, unless it is a local that
 	// holds another one.
+	// A range clause writes an element of what it ranges over: not a value here.
+	if assign.Range {
+		return MiddlewareRef{}, false
+	}
+	// A func literal has no name, but its value is known: it is that literal,
+	// written in this package. It stands as the variable, so a mapping on the
+	// package, or on the variable's name, applies to it.
+	if assign.Value.GetKind() == metadata.KindFuncLit {
+		return MiddlewareRef{FunctionName: arg.GetName(), Pkg: arg.GetPkg(), Position: arg.GetPosition()}, true
+	}
 	switch assign.Value.GetKind() {
 	case metadata.KindCall, metadata.KindSelector:
 	case metadata.KindIdent:
