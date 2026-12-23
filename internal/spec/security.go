@@ -55,6 +55,11 @@ type MiddlewareRef struct {
 	//
 	// A pointer for the reason ConfigCall is one, and not part of the identity.
 	Alts *MiddlewareAlternatives `json:"-"`
+
+	// Param marks the identity of a parameter nothing in the function writes:
+	// the name and package a mapping may match, with no function behind it to
+	// look through or read auth signals from.
+	Param bool `json:"-"`
 }
 
 // MiddlewareAlternatives are the middleware a variable may hold where it is
@@ -205,16 +210,12 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 	body := callerBodyOf(edge, meta)
 	writes := withMethodDecls(lookupAssignments(edge, name, meta), body, name, meta)
 	if len(writes) == 0 {
-		// A parameter nothing writes to holds what the caller passed. Left to the
-		// plain-ref fallback it would take the identity of a package function
-		// spelled like it, and that function's mapping.
+		// A parameter nothing writes to is passed in: its own name and package
+		// keep every mapping that applied to it, but it is not the package
+		// function it may be spelled like, so that function's body says nothing
+		// about it.
 		if arg.Param {
-			return MiddlewareRef{
-				FunctionName: name,
-				Pkg:          arg.GetPkg(),
-				Position:     arg.GetPosition(),
-				Alts:         &MiddlewareAlternatives{Undecided: true},
-			}, true
+			return MiddlewareRef{FunctionName: name, Pkg: arg.GetPkg(), Position: arg.GetPosition(), Param: true}, true
 		}
 		return MiddlewareRef{}, false
 	}
@@ -519,7 +520,7 @@ func anyMappingMatches(ref MiddlewareRef, mappings []SecurityMapping) bool {
 // to look up the function's body edges in Metadata.Callers ("pkg.name" or
 // "pkg.RecvType.name"). Returns "" when the identity is incomplete.
 func middlewareBaseID(ref MiddlewareRef) string {
-	if ref.Pkg == "" || ref.FunctionName == "" {
+	if ref.Param || ref.Pkg == "" || ref.FunctionName == "" {
 		return ""
 	}
 	if ref.RecvType != "" {
