@@ -195,39 +195,39 @@ func middlewareRefFromArg(arg *metadata.CallArgument) (MiddlewareRef, bool) {
 // it was before the read point mattered, and several undecided.
 //
 // Returns ok=false when the arg is not an ident, has no recorded assignment, or
-// the assignment yields no call identity (e.g. a copy of another variable).
+// the variable has no recorded write at all. A write it cannot read (a copy of
+// another variable) gives an undecided variable.
 func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallArgument, meta *metadata.Metadata, flow *blockIndex) (MiddlewareRef, bool) {
 	if edge == nil || arg == nil || arg.GetKind() != metadata.KindIdent {
 		return MiddlewareRef{}, false
 	}
 	name := arg.GetName()
-	writes := lookupAssignments(edge, name, meta)
+	body := callerBodyOf(edge, meta)
+	writes := withMethodDecls(lookupAssignments(edge, name, meta), body, name, meta)
 	if len(writes) == 0 {
 		return MiddlewareRef{}, false
 	}
 	at := callPoint(edge)
 	if at.pos.valid() {
-		kept := make([]metadata.Assignment, 0, len(writes))
-		for i := range writes {
-			if pos := assignmentPos(meta, &writes[i]); writes[i].Decl && pos.valid() && flow.declaredAway(pos, at.pos) {
-				continue
-			}
-			kept = append(kept, writes[i])
-		}
-		if len(kept) == 0 {
+		writes = writesOfVariableAt(writes, at, flow, meta)
+		if len(writes) == 0 {
 			return MiddlewareRef{}, false
 		}
-		writes = kept
 	}
 	set := &handlerValueSet{meta: meta, flow: flow}
-	chosen, decided, placed := set.writesAt(writes, at, arg, callerBodyOf(edge, meta))
+	chosen, decided, placed := set.writesAt(writes, at, arg, body)
 	if !placed && len(writes) == 1 {
-		return middlewareWriteRef(&writes[0], arg)
+		chosen, decided = []*metadata.Assignment{&writes[0]}, true
 	}
 	if decided && len(chosen) == 1 {
-		return middlewareWriteRef(chosen[0], arg)
+		if ref, ok := middlewareWriteRef(chosen[0], arg); ok {
+			return ref, true
+		}
 	}
 
+	// Several values, or one whose value cannot be read: what the variable holds
+	// is not known, and it must not fall back to a plain ref of its own name,
+	// which a mapping naming only its package could then decide.
 	alts := &MiddlewareAlternatives{Undecided: !decided}
 	for _, w := range chosen {
 		if ref, ok := middlewareWriteRef(w, arg); ok {
@@ -242,6 +242,64 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 		Position:     arg.GetPosition(),
 		Alts:         alts,
 	}, true
+}
+
+// withMethodDecls adds the writes a method's `var` declarations make, which a
+// method's AssignmentMap leaves out (a function's has them): `var mw = jwtAuth()`
+// is the first value of the variable like `mw := jwtAuth()`.
+func withMethodDecls(writes []metadata.Assignment, body calleeBody, name string, meta *metadata.Metadata) []metadata.Assignment {
+	if len(body.varDecls[name]) == 0 {
+		return writes
+	}
+	out := slices.Clone(writes)
+	for _, d := range body.varDecls[name] {
+		pos := assignmentPos(meta, &d)
+		if !slices.ContainsFunc(out, func(w metadata.Assignment) bool { return assignmentPos(meta, &w) == pos }) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// writesOfVariableAt keeps the writes that can belong to the variable the read
+// names. A declaration out of scope at the read declares another variable, and
+// so does every assignment to it: `mw := jwtAuth(); if x { mw := a(); mw = b() }`
+// has the outer variable read after the branch, and `mw = b()` writes the inner.
+// An assignment belongs to the latest declaration of the name above it that is
+// in scope there; with none, it writes a parameter or an outer variable.
+func writesOfVariableAt(writes []metadata.Assignment, at readPoint, flow *blockIndex, meta *metadata.Metadata) []metadata.Assignment {
+	var decls []codePos
+	for i := range writes {
+		if pos := assignmentPos(meta, &writes[i]); writes[i].Decl && pos.valid() {
+			decls = append(decls, pos)
+		}
+	}
+	kept := make([]metadata.Assignment, 0, len(writes))
+	for i := range writes {
+		pos := assignmentPos(meta, &writes[i])
+		if !pos.valid() {
+			kept = append(kept, writes[i])
+			continue
+		}
+		if writes[i].Decl {
+			if flow.declaredAway(pos, at.pos) {
+				continue
+			}
+			kept = append(kept, writes[i])
+			continue
+		}
+		var owner codePos
+		for _, d := range decls {
+			if d.beforeOrAt(pos) && d != pos && !flow.declaredAway(d, pos) && (!owner.valid() || owner.beforeOrAt(d)) {
+				owner = d
+			}
+		}
+		if owner.valid() && flow.declaredAway(owner, at.pos) {
+			continue
+		}
+		kept = append(kept, writes[i])
+	}
+	return kept
 }
 
 // middlewareWriteRef reads the middleware one assignment gives a variable.
@@ -260,7 +318,9 @@ func middlewareWriteRef(assign *metadata.Assignment, arg *metadata.CallArgument)
 	switch assign.Value.GetKind() {
 	case metadata.KindCall, metadata.KindSelector:
 	case metadata.KindIdent:
-		if assign.Value.Local {
+		// A local or a parameter holds a value of its own, whatever package
+		// function it is spelled like.
+		if assign.Value.Local || assign.Value.Param {
 			return MiddlewareRef{}, false
 		}
 	default:

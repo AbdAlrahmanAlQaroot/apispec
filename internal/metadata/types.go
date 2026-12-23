@@ -1291,6 +1291,13 @@ type Method struct {
 	SliceStores map[string][]Assignment `yaml:"-"`
 	// LocalDecls: see Function.LocalDecls.
 	LocalDecls map[string]LocalDecl `yaml:"-"`
+	// VarDecls holds, by name, the writes the method's `var` declarations with
+	// a value make (`var mw = jwtAuth()`), of any type, marked Decl. AssignmentMap
+	// leaves them out for a method — Function.AssignmentMap has them — and
+	// InterfaceVars.Decls keeps only the interface-typed ones. A reader asking
+	// what a variable was first given needs them all. Not serialized, like
+	// ShadowDecls.
+	VarDecls map[string][]Assignment `yaml:"-"`
 	// LiteralVars lists, by the position of a function literal in the method's
 	// body, the variables of the method it reads, and the elements it reads of
 	// its slices (see literalVars, which says for which literals). Not

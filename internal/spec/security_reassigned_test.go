@@ -15,6 +15,7 @@
 package spec
 
 import (
+	"reflect"
 	"strconv"
 	"testing"
 
@@ -126,5 +127,33 @@ func TestWritesAt_Undecided(t *testing.T) {
 		if decided != tc.wantDecided || placed != tc.wantPlaced {
 			t.Errorf("%s: decided=%v placed=%v, want %v %v", tc.name, decided, placed, tc.wantDecided, tc.wantPlaced)
 		}
+	}
+}
+
+// Alternatives, scopes and credential shapes are sets: the same security in a
+// different order agrees, a different one does not.
+func TestSecurityOfNormalized(t *testing.T) {
+	a := securityOf{
+		reqs:   []SecurityRequirement{{"bearerAuth": {"r", "w"}}, {"apiKeyAuth": {}}},
+		shapes: map[string][]apiKeyShape{"apiKeyAuth": {{In: "header", Name: "X"}, {In: "query", Name: "k"}}},
+	}
+	b := securityOf{
+		reqs:   []SecurityRequirement{{"apiKeyAuth": {}}, {"bearerAuth": {"w", "r"}}},
+		shapes: map[string][]apiKeyShape{"apiKeyAuth": {{In: "query", Name: "k"}, {In: "header", Name: "X"}}},
+	}
+	if !reflect.DeepEqual(a.normalized(), b.normalized()) {
+		t.Errorf("same security in another order differs:\n%+v\n%+v", a.normalized(), b.normalized())
+	}
+	if a.reqs[0]["bearerAuth"][0] != "r" {
+		t.Error("normalizing changed the original")
+	}
+	b.public = true
+	if reflect.DeepEqual(a.normalized(), b.normalized()) {
+		t.Error("a different public flag must not agree")
+	}
+	b.public = false
+	b.reqs[1]["bearerAuth"] = []string{"r"}
+	if reflect.DeepEqual(a.normalized(), b.normalized()) {
+		t.Error("different scopes must not agree")
 	}
 }
