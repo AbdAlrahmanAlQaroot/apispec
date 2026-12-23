@@ -157,3 +157,23 @@ func TestSecurityOfNormalized(t *testing.T) {
 		t.Error("different scopes must not agree")
 	}
 }
+
+// Two requirements that differ only in the order of their scopes are one
+// alternative, and scopes that hold the separator of a joined key stay distinct
+// whichever order they are listed in.
+func TestSecurityOfNormalizedDuplicatesAndCollisions(t *testing.T) {
+	dup := securityOf{reqs: []SecurityRequirement{{"A": {"read", "write"}}, {"A": {"write", "read"}}}}
+	one := securityOf{reqs: []SecurityRequirement{{"A": {"read", "write"}}}}
+	if !reflect.DeepEqual(dup.normalized(), one.normalized()) {
+		t.Errorf("duplicates after sorting scopes stayed two:\n%+v\n%+v", dup.normalized(), one.normalized())
+	}
+	p, q := SecurityRequirement{"A": {"c", "a,b"}}, SecurityRequirement{"A": {"a", "b,c"}}
+	pq := securityOf{reqs: []SecurityRequirement{p, q}}
+	qp := securityOf{reqs: []SecurityRequirement{q, p}}
+	if !reflect.DeepEqual(pq.normalized(), qp.normalized()) {
+		t.Errorf("the same pair in another order differs:\n%+v\n%+v", pq.normalized(), qp.normalized())
+	}
+	if n := pq.normalized(); len(n.reqs) != 2 {
+		t.Errorf("distinct requirements merged: %+v", n.reqs)
+	}
+}

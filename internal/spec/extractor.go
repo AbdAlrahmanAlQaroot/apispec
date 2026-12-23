@@ -1206,8 +1206,12 @@ func (s securityOf) normalized() securityOf {
 		}
 		out.reqs = append(out.reqs, cp)
 	}
-	sort.Slice(out.reqs, func(i, j int) bool {
-		return securityRequirementKey(out.reqs[i]) < securityRequirementKey(out.reqs[j])
+	// Compared member by member, not through a joined key: names and scopes may
+	// hold the separator, and two distinct requirements must not tie. Equal
+	// ones are one alternative whatever order their scopes were written in.
+	slices.SortFunc(out.reqs, compareRequirements)
+	out.reqs = slices.CompactFunc(out.reqs, func(a, b SecurityRequirement) bool {
+		return compareRequirements(a, b) == 0
 	})
 	if s.shapes != nil {
 		out.shapes = make(map[string][]apiKeyShape, len(s.shapes))
@@ -1223,6 +1227,21 @@ func (s securityOf) normalized() securityOf {
 		}
 	}
 	return out
+}
+
+// compareRequirements orders two requirements by their sorted scheme names,
+// then by each scheme's scopes (already sorted by normalized).
+func compareRequirements(a, b SecurityRequirement) int {
+	an, bn := slices.Sorted(maps.Keys(a)), slices.Sorted(maps.Keys(b))
+	if c := slices.Compare(an, bn); c != 0 {
+		return c
+	}
+	for _, name := range an {
+		if c := slices.Compare(a[name], b[name]); c != 0 {
+			return c
+		}
+	}
+	return 0
 }
 
 // alternativesAgree reports whether every candidate documents the same

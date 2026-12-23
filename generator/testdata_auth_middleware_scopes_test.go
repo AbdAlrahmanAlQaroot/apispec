@@ -15,6 +15,8 @@
 package generator
 
 import (
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/ehabterra/apispec/spec"
@@ -44,6 +46,9 @@ func TestTestdata_AuthMiddlewareScopes(t *testing.T) {
 		{"/var-unset-shadow", "GET", true},
 		{"/method-var-unset-shadow", "GET", true},
 		{"/range-outer", "GET", true},
+		{"/param-direct", "GET", false},
+		{"/inner-var", "GET", false},
+		{"/inner-var-outer", "GET", true},
 		{"/range-inner", "GET", false},
 		{"/literal", "GET", false},
 	})
@@ -51,7 +56,7 @@ func TestTestdata_AuthMiddlewareScopes(t *testing.T) {
 	// range element, which a list of guards may hold; the copy and the parameter
 	// hold nothing readable, so they are listed quietly instead.
 	checkReported(t, "auth_middleware_scopes_gin", unresolved, map[string]string{
-		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw",
+		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw", "/inner-var": "mw",
 	})
 }
 
@@ -88,9 +93,27 @@ func TestTestdata_AuthMiddlewareScopesAlternativesOrder(t *testing.T) {
 	if op == nil || op.Security == nil || len(*op.Security) != 2 {
 		t.Fatalf("GET /same-alternatives: want bearerAuth OR apiKeyAuth, got %v", op)
 	}
+	// Exactly those two, each with no scopes, whatever the order: not
+	// `bearerAuth OR {}`, which would allow anonymous access.
+	var names []string
+	for _, req := range *op.Security {
+		if len(req) != 1 {
+			t.Fatalf("GET /same-alternatives: want one scheme per alternative, got %v", *op.Security)
+		}
+		for name, scopes := range req {
+			if len(scopes) != 0 {
+				t.Errorf("GET /same-alternatives: %s has scopes %v", name, scopes)
+			}
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if strings.Join(names, ",") != "apiKeyAuth,bearerAuth" {
+		t.Errorf("GET /same-alternatives: alternatives %v, want apiKeyAuth and bearerAuth", names)
+	}
 	// Its two values agree, so it is not among those reported.
 	checkReported(t, "auth_middleware_scopes_gin", unresolved, map[string]string{
-		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw",
+		"/func-var": "mw", "/method-var": "mw", "/range-inner": "mw", "/inner-var": "mw",
 	})
 }
 

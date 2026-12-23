@@ -209,14 +209,40 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 	body := callerBodyOf(edge, meta)
 	writes := withMethodDecls(lookupAssignments(edge, name, meta), body, name, meta)
 	if len(writes) == 0 {
+		// A parameter nothing writes to holds what the caller passed. Left to the
+		// plain-ref fallback it would take the identity of a package function
+		// spelled like it, and that function's mapping.
+		if arg.Param {
+			return MiddlewareRef{
+				FunctionName: name,
+				Pkg:          arg.GetPkg(),
+				Position:     arg.GetPosition(),
+				Alts:         &MiddlewareAlternatives{Undecided: true},
+			}, true
+		}
 		return MiddlewareRef{}, false
 	}
 	at := callPoint(edge)
 	if at.pos.valid() {
 		writes = writesOfVariableAt(writes, at, flow, meta)
-		// `var mw T` gives no value: it only said whose the other writes are.
-		writes = slices.DeleteFunc(writes, func(w metadata.Assignment) bool {
+		// `var mw T` gives no value: it only said whose the other writes are. One
+		// that follows a write of the name declares another variable, nil where
+		// it is read, and stays a write so the outer value does not reach the
+		// read; it cannot be read, so the variable is undecided. With nothing
+		// above it, the variable starts nil as any local does.
+		valueless := func(w metadata.Assignment) bool {
 			return w.Decl && !w.Range && w.Value.GetKind() == ""
+		}
+		all := slices.Clone(writes)
+		writes = slices.DeleteFunc(writes, func(w metadata.Assignment) bool {
+			if !valueless(w) {
+				return false
+			}
+			pos := assignmentPos(meta, &w)
+			return !slices.ContainsFunc(all, func(o metadata.Assignment) bool {
+				op := assignmentPos(meta, &o)
+				return !valueless(o) && op.valid() && pos.valid() && op != pos && op.beforeOrAt(pos)
+			})
 		})
 		if len(writes) == 0 {
 			return MiddlewareRef{}, false

@@ -90,6 +90,12 @@ func param(r *gin.Engine, jwtFunc gin.HandlerFunc) {
 	r.GET("/param", mw, health)
 }
 
+// A parameter nothing writes to, named like a package function, holds what the
+// caller passed.
+func paramDirect(r *gin.Engine, jwtAuth gin.HandlerFunc) {
+	r.GET("/param-direct", jwtAuth, health)
+}
+
 // Two values that document the same alternatives.
 func sameAlternatives(r *gin.Engine, on bool) {
 	mw := jwtAuth()
@@ -137,6 +143,20 @@ func literal(r *gin.Engine) {
 	r.GET("/literal", mw, health)
 }
 
+// An inner `var mw T` is nil where it is read unless a write says otherwise, so
+// the outer value does not reach the read, and a nil guard is not one value.
+func innerVarNil(r *gin.Engine, x, y bool) {
+	mw := jwtAuth()
+	if x {
+		var mw gin.HandlerFunc
+		if y {
+			mw = jwtAuth()
+		}
+		r.GET("/inner-var", mw, health)
+	}
+	r.GET("/inner-var-outer", mw, health)
+}
+
 func main() {
 	r := gin.New()
 	(&server{}).method(r)
@@ -149,6 +169,8 @@ func main() {
 	(&server{}).methodVarUnsetShadow(r, true)
 	varUnsetShadow(r, true)
 	rangeShadow(r)
+	paramDirect(r, rateLimit())
+	innerVarNil(r, true, true)
 	literal(r)
 	r.GET("/ref", jwtFunc, health)
 	_ = r.Run(":8080")
