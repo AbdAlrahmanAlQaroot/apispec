@@ -195,8 +195,8 @@ func middlewareRefFromArg(arg *metadata.CallArgument) (MiddlewareRef, bool) {
 // it was before the read point mattered, and several undecided.
 //
 // Returns ok=false when the arg is not an ident or the variable has no recorded
-// write at all. A write it cannot read (a copy of
-// another variable) gives an undecided variable.
+// write at all. A write it cannot read (a copy of another variable, a range
+// element) gives an undecided variable.
 func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallArgument, meta *metadata.Metadata, flow *blockIndex) (MiddlewareRef, bool) {
 	if edge == nil || arg == nil || arg.GetKind() != metadata.KindIdent {
 		return MiddlewareRef{}, false
@@ -316,9 +316,6 @@ func middlewareWriteRef(assign *metadata.Assignment, arg *metadata.CallArgument)
 			Position:     arg.GetPosition(),
 		}, true
 	}
-	// Otherwise try to read the identity off the RHS expression (selector/call).
-	// A plain function (`mw = plain`) is a value too, unless it is a local that
-	// holds another one.
 	// A range clause writes an element of what it ranges over: not a value here.
 	if assign.Range {
 		return MiddlewareRef{}, false
@@ -329,6 +326,9 @@ func middlewareWriteRef(assign *metadata.Assignment, arg *metadata.CallArgument)
 	if assign.Value.GetKind() == metadata.KindFuncLit {
 		return MiddlewareRef{FunctionName: arg.GetName(), Pkg: arg.GetPkg(), Position: arg.GetPosition()}, true
 	}
+	// Otherwise try to read the identity off the RHS expression (selector/call).
+	// A plain function (`mw = plain`) is a value too, unless it is a local that
+	// holds another one.
 	switch assign.Value.GetKind() {
 	case metadata.KindCall, metadata.KindSelector:
 	case metadata.KindIdent:

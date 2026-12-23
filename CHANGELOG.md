@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reported with the unmapped auth middleware (a `securityMappings` entry for its
   name decides it). Expect `mw := noop(); if cfg.Auth { mw = jwtAuth() }` to
   lose its `bearerAuth` and appear in that report. A variable holding a copy of
-  another (`mw := other`) is undecided as well, so a mapping that names only a
+  another (`mw := other`) or an element of a list (`for _, mw := range list`)
+  is undecided as well, so a mapping that names only a
   package no longer covers it; map the variable's name to settle it (#977).
 - **Parentheses no longer hide a route.** `r.GET(("/a"), (h))`,
   `(g).GET(...)` and `register((e.Group("/v1")))` lost the route, its handler or
