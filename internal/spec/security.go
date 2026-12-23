@@ -69,10 +69,6 @@ type MiddlewareAlternatives struct {
 	// ByName marks the ref of a variable a mapping settled by its own name:
 	// only mappings that name a function apply to it (see matchesRef).
 	ByName bool
-	// Ranged marks a variable that holds an element of a collection: what a
-	// range clause gave it is nobody's guess, and the collection may be a list
-	// of guards, so the variable is reported as one that might guard.
-	Ranged bool
 }
 
 // String renders a human-readable identity for logs / the UI diagnostics list.
@@ -264,7 +260,10 @@ func resolveMiddlewareIdentRef(edge *metadata.CallGraphEdge, arg *metadata.CallA
 	// which a mapping naming only its package could then decide.
 	alts := &MiddlewareAlternatives{Undecided: !decided}
 	for _, w := range chosen {
-		alts.Ranged = alts.Ranged || w.Range
+		if w.Range {
+			// What the list is written with is what the element can be.
+			alts.Refs = append(alts.Refs, rangedRefs(&w.Value)...)
+		}
 		if ref, ok := middlewareWriteRef(w, arg); ok {
 			alts.Refs = append(alts.Refs, ref)
 		} else {
@@ -742,4 +741,24 @@ func securityRequirementKey(r SecurityRequirement) string {
 		b.WriteByte(';')
 	}
 	return b.String()
+}
+
+// rangedRefs reads the middleware a range clause's literal list is written
+// with, which is what an element can be. A list the clause does not write out
+// (a variable, a parameter, a channel) says nothing, so it adds none and the
+// variable is listed quietly like any unreadable middleware.
+func rangedRefs(list *metadata.CallArgument) []MiddlewareRef {
+	if list.GetKind() != metadata.KindCompositeLit {
+		return nil
+	}
+	var out []MiddlewareRef
+	for _, el := range list.Args {
+		if el != nil && (el.Local || el.Param) {
+			continue
+		}
+		if ref, ok := middlewareRefFromArg(el); ok {
+			out = append(out, ref)
+		}
+	}
+	return out
 }

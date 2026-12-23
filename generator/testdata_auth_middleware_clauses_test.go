@@ -15,7 +15,11 @@
 package generator
 
 import (
+	"path/filepath"
+	"slices"
 	"testing"
+
+	"github.com/ehabterra/apispec/internal/engine"
 
 	"github.com/ehabterra/apispec/spec"
 )
@@ -25,7 +29,7 @@ import (
 // route keeps its guard; inside it the name is the clause's own and nothing is
 // known of it. A `=` range clause writes the outer variable instead.
 var clauseCases = []reassignedCase{
-	{"/rv-after", "GET", true}, {"/rv-in", "GET", false}, {"/ro-in", "GET", false},
+	{"/rv-after", "GET", true}, {"/rv-in", "GET", false}, {"/ro-in", "GET", false}, {"/rl-guard", "GET", false},
 	{"/ri-after", "GET", true}, {"/ri-in", "GET", false},
 	{"/rk-after", "GET", true},
 	{"/rn-after", "GET", true},
@@ -36,11 +40,14 @@ var clauseCases = []reassignedCase{
 	{"/if-after", "GET", true}, {"/if-in", "GET", false},
 }
 
-// An element of a range may be a guard (the loop had security in v0.5.17), so
-// the variable is in the default warning, not only the verbose list. A type
-// switch binding and a received value are listed quietly, like a copy.
+// An element of a range is reported when the list written in the clause holds
+// a guard (a mapping that names or covers it, or an auth signal). `/rl-guard`
+// is `{rateLimit(), jwtAuth()}`; `/rv-in`, `/ri-in`, `/re-in`, `/re-after` and
+// `/rc-in` are reported for the outer `jwtAuth()` they may also hold. `/ro-in`
+// lists only rateLimit(), and a type switch binding or a received value shows
+// nothing: those are listed quietly, like a copy.
 var clauseReported = map[string]string{
-	"/rv-in": "mw", "/ro-in": "mw", "/ri-in": "mw", "/rc-in": "mw",
+	"/rv-in": "mw", "/ri-in": "mw", "/rc-in": "mw", "/rl-guard": "m",
 	"/re-in": "mw", "/re-after": "mw",
 }
 
@@ -84,5 +91,28 @@ func TestTestdata_AuthMiddlewareClausesPackageMapping(t *testing.T) {
 			}
 		}
 		_ = unresolved
+	}
+}
+
+// A middleware list that holds no guard is no authentication finding, so
+// `--strict` (which fails on the unresolved ones) has nothing to say; the same
+// loop over a list with a guard does.
+func TestTestdata_AuthMiddlewareRangeListStrict(t *testing.T) {
+	strict := func(fixture string) (int, []string) {
+		g := NewGenerator(spec.DefaultGinConfig())
+		if _, err := g.GenerateFromDirectory(filepath.Join("..", "testdata", fixture)); err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, r := range g.engine.GetUnresolvedSecurity() {
+			names = append(names, r.FunctionName)
+		}
+		return len(g.engine.StrictFindings([]engine.StrictCategory{engine.StrictSecurity})), names
+	}
+	if n, got := strict("auth_middleware_rangelist_gin"); n != 0 || len(got) != 0 {
+		t.Errorf("a list with no guard is reported: strict findings %d, variables %v", n, got)
+	}
+	if n, got := strict("auth_middleware_clauses_gin"); n == 0 || !slices.Contains(got, "m") {
+		t.Errorf("a list holding jwtAuth is not reported: strict findings %d, variables %v", n, got)
 	}
 }

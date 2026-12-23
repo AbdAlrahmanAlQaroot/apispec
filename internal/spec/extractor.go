@@ -1266,7 +1266,7 @@ func (e *Extractor) alternativesAgree(refs []MiddlewareRef) bool {
 // may be a guard, and on main such a variable was in that list too.
 func (e *Extractor) recordUndecided(r MiddlewareRef) {
 	meta := e.tree.GetMetadata()
-	guards := r.Alts.Ranged || slices.ContainsFunc(r.Alts.Refs, func(alt MiddlewareRef) bool {
+	guards := slices.ContainsFunc(r.Alts.Refs, func(alt MiddlewareRef) bool {
 		sec := e.securityOfRef(alt)
 		return len(sec.reqs) > 0 || sec.public || e.signalsAuth(alt, meta)
 	})

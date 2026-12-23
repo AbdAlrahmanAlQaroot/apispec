@@ -39,6 +39,13 @@ func rangeOnly(r *gin.Engine) {
 	}
 }
 
+// The list is written in the clause and holds a guard among the others.
+func rangeList(r *gin.Engine) {
+	for _, m := range []gin.HandlerFunc{rateLimit(), jwtAuth()} {
+		r.GET("/rl-guard", m, health)
+	}
+}
+
 func rangeIndex(r *gin.Engine) {
 	mw := jwtAuth()
 	for i, mw := range []gin.HandlerFunc{rateLimit()} {
@@ -113,6 +120,7 @@ func main() {
 	r := gin.New()
 	rangeValue(r)
 	rangeOnly(r)
+	rangeList(r)
 	rangeIndex(r)
 	rangeKey(r, nil)
 	rangeInt(r)
